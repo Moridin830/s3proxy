@@ -19,9 +19,9 @@ services:
       
       # Swift backend configuration
       JCLOUDS_PROVIDER: openstack-swift
-      JCLOUDS_ENDPOINT: http://swift-proxy:8080/v1/AUTH_test
-      JCLOUDS_IDENTITY: tester:testing
-      JCLOUDS_CREDENTIAL: testing
+      JCLOUDS_ENDPOINT: http://swift-keystone:5000/v3
+      JCLOUDS_IDENTITY: test:demo
+      JCLOUDS_CREDENTIAL: demo
       JCLOUDS_SESSION_TOKEN: 
       
       # Swift-specific settings
@@ -41,23 +41,22 @@ services:
       - /tmp:/tmp
       - ./data:/data
     depends_on:
-      - swift-proxy
+      - swift-keystone
     networks:
       - swift-net
     restart: unless-stopped
 
-  swift-proxy:
-    image: docker.io/bszeti/swift:latest
-    container_name: swift-proxy
+  # OpenStack Swift + Keystone для тестирования
+  # Использует проверенный образ jeantil/openstack-swift-keystone-docker
+  swift-keystone:
+    image: jeantil/openstack-swift-keystone-docker:pike
+    container_name: swift-keystone
     ports:
-      - "8081:8080"
-    environment:
-      SWIFT_PASSWORD: testing
-      SWIFT_USERNAME: tester
-      SWIFT_TENANT_NAME: test
-      SWIFT_TENANT_ID: AUTH_test
+      - "5000:5000"   # Keystone API
+      - "8081:8080"   # Swift API
+      - "35357:35357" # Keystone admin
     volumes:
-      - swift-data:/srv/1/node/d1
+      - swift-data:/srv
     networks:
       - swift-net
     restart: unless-stopped

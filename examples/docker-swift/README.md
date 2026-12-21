@@ -6,7 +6,7 @@
 
 - ✅ **Патч SpoolInputStream** — поддержка объектов 500 MB – 4 GB без OOM
 - ✅ **Docker Compose** — одна команда для запуска
-- ✅ **Встроенный Swift** — для тестирования (замените на ваш Swift в продакшене)
+- ✅ **Встроенный Swift + Keystone** — для тестирования (замените на ваш Swift в продакшене)
 - ✅ **Настроенные параметры** — heap JVM, spool threshold, max threads
 
 ## Быстрый старт
@@ -31,21 +31,33 @@ docker-compose up -d --build
 ```bash
 docker-compose ps
 docker-compose logs -f s3proxy
+docker-compose logs -f swift-keystone
 ```
 
-### 4. Тестовый запрос
+### 4. Настроить Swift endpoint (один раз)
+
+После первого запуска нужно зарегистрировать Swift endpoint в Keystone:
 
 ```bash
-# Создать тестовый bucket
-curl -X PUT http://localhost:8080/test-bucket \
-  -H "Authorization: AWS4-HMAC-SHA256 Credential=local-identity/20231221/us-east-1/s3/aws4_request" \
-  -H "x-amz-date: 20231221T120000Z" \
-  -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" \
-  -H "x-amz-signature: ..."
+# Узнать порт Swift API
+docker ps | grep swift-keystone
 
-# Или используйте AWS CLI:
+# Зарегистрировать endpoint (замените PORT на актуальный)
+docker exec swift-keystone /swift/bin/register-swift-endpoint.sh http://127.0.0.1:PORT/
+```
+
+### 5. Тестовый запрос
+
+```bash
+# Используйте AWS CLI
 aws s3 mb s3://test-bucket --endpoint-url http://localhost:8080
 aws s3 cp test-file.bin s3://test-bucket/ --endpoint-url http://localhost:8080
+```
+
+Или через `swift` CLI внутри контейнера:
+
+```bash
+docker exec -it swift-keystone swift -A http://127.0.0.1:5000/v3 -U test:demo -K demo stat
 ```
 
 ## Конфигурация
@@ -65,7 +77,7 @@ aws s3 cp test-file.bin s3://test-bucket/ --endpoint-url http://localhost:8080
 
 ### Подключение к вашему Swift
 
-Отредактируйте `docker-compose.yml`, заменив `swift-proxy` на ваш Swift endpoint:
+Отредактируйте `docker-compose.yml`, заменив `swift-keystone` на ваш Swift endpoint:
 
 ```yaml
 environment:
@@ -130,8 +142,21 @@ volumes:
 
 **Решение:**
 ```bash
-docker-compose logs swift-proxy
-curl http://localhost:8081/auth/v1.0
+docker-compose logs swift-keystone
+docker exec swift-keystone curl http://127.0.0.1:8080/auth/v1.0
+```
+
+### Проблема: Authentication failed
+
+**Причина:** Swift endpoint не зарегистрирован в Keystone.
+
+**Решение:**
+```bash
+# Зарегистрировать endpoint
+docker exec swift-keystone /swift/bin/register-swift-endpoint.sh http://127.0.0.1:PORT/
+
+# Проверить статус
+docker exec swift-keystone openstack endpoint list
 ```
 
 ## Остановка
@@ -156,6 +181,16 @@ docker-compose down -v
 3. **Настройте reverse proxy** (nginx) перед s3proxy для TLS
 4. **Мониторинг:** Prometheus metrics на порту 9090
 5. **Логирование:** Настройте log aggregation
+
+## Доступные credentials
+
+Встроенный Swift + Keystone создаёт следующие учётные записи:
+
+| Пользователь | Пароль | Проект | Права |
+|--------------|--------|--------|-------|
+| admin | 7a04a385b907caca141f | admin | admin |
+| demo | demo | test | user |
+| swift | fingertips | service | admin (service) |
 
 ## Лицензия
 
