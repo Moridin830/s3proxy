@@ -1,0 +1,71 @@
+version: '3.8'
+
+services:
+  s3proxy:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    container_name: s3proxy-swift
+    ports:
+      - "8080:80"
+    environment:
+      # S3 API authentication (клиенты используют эти credentials)
+      S3PROXY_AUTHORIZATION: aws-v2-or-v4
+      S3PROXY_IDENTITY: local-identity
+      S3PROXY_CREDENTIAL: local-credential
+      
+      # Java heap settings для больших объектов
+      S3PROXY_JAVA_OPTS: -Xms1g -Xmx3g
+      
+      # Swift backend configuration
+      JCLOUDS_PROVIDER: openstack-swift
+      JCLOUDS_ENDPOINT: http://swift-proxy:8080/v1/AUTH_test
+      JCLOUDS_IDENTITY: tester:testing
+      JCLOUDS_CREDENTIAL: testing
+      JCLOUDS_SESSION_TOKEN: 
+      
+      # Swift-specific settings
+      OPENSTACK_SWIFT_SDK_PROJECT_NAME: test
+      OPENSTACK_SWIFT_SDK_USER_DOMAIN_NAME: Default
+      OPENSTACK_SWIFT_SDK_PROJECT_DOMAIN_NAME: Default
+      
+      # S3Proxy spool settings для больших объектов
+      S3PROXY_V4_MAX_NON_CHUNKED_REQ_SIZE: 268435456
+      S3PROXY_V4_SPOOL_THRESHOLD: 33554432
+      S3PROXY_JETTY_MAX_THREADS: 5
+      S3PROXY_JETTY_VIRTUAL_THREADS: true
+      
+      # Logging
+      LOG_LEVEL: info
+    volumes:
+      - /tmp:/tmp
+      - ./data:/data
+    depends_on:
+      - swift-proxy
+    networks:
+      - swift-net
+    restart: unless-stopped
+
+  swift-proxy:
+    image: docker.io/bszeti/swift:latest
+    container_name: swift-proxy
+    ports:
+      - "8081:8080"
+    environment:
+      SWIFT_PASSWORD: testing
+      SWIFT_USERNAME: tester
+      SWIFT_TENANT_NAME: test
+      SWIFT_TENANT_ID: AUTH_test
+    volumes:
+      - swift-data:/srv/1/node/d1
+    networks:
+      - swift-net
+    restart: unless-stopped
+
+volumes:
+  swift-data:
+    driver: local
+
+networks:
+  swift-net:
+    driver: bridge
