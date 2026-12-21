@@ -9,7 +9,7 @@ LABEL description="S3Proxy with V4 spool patch for large object uploads"
 WORKDIR /opt/s3proxy
 
 # Установка зависимостей
-RUN apk add --no-cache bash curl
+RUN apk add --no-cache bash curl gettext
 
 # Копирование JAR
 COPY s3proxy.jar /opt/s3proxy/s3proxy.jar
@@ -21,7 +21,8 @@ COPY <<'SCRIPT' /opt/s3proxy/run.sh
 # Чтение конфигурации из переменных окружения
 PROPERTIES_FILE=/tmp/s3proxy.properties
 
-cat > $PROPERTIES_FILE << 'PROPS'
+# Используем envsubst для подстановки переменных
+cat > /tmp/s3proxy-template.properties << 'TEMPLATE'
 s3proxy.endpoint=${S3PROXY_ENDPOINT:-http://0.0.0.0:80}
 s3proxy.authorization=${S3PROXY_AUTHORIZATION:-aws-v2-or-v4}
 s3proxy.identity=${S3PROXY_IDENTITY:-local-identity}
@@ -37,7 +38,10 @@ jclouds.endpoint=${JCLOUDS_ENDPOINT:-}
 jclouds.identity=${JCLOUDS_IDENTITY:-remote-identity}
 jclouds.credential=${JCLOUDS_CREDENTIAL:-remote-credential}
 jclouds.filesystem.basedir=${JCLOUDS_FILESYSTEM_BASEDIR:-/data}
-PROPS
+TEMPLATE
+
+# Подставляем переменные окружения
+envsubst < /tmp/s3proxy-template.properties > $PROPERTIES_FILE
 
 # Добавление Swift-specific settings если нужно
 if [ -n "$OPENSTACK_SWIFT_SDK_PROJECT_NAME" ]; then
