@@ -1,0 +1,5 @@
+# Игнорировать все, кроме нужного для сборки
+*
+!Dockerfile
+!.dockerignore
+!../../dist/s3proxy.jar

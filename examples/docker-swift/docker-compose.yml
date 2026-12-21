@@ -3,7 +3,7 @@ version: '3.8'
 services:
   s3proxy:
     build:
-      context: ../..
+      context: .
       dockerfile: Dockerfile
     container_name: s3proxy-swift
     ports:
@@ -47,7 +47,6 @@ services:
     restart: unless-stopped
 
   # OpenStack Swift + Keystone для тестирования
-  # Использует проверенный образ jeantil/openstack-swift-keystone-docker
   swift-keystone:
     image: jeantil/openstack-swift-keystone-docker:pike
     container_name: swift-keystone

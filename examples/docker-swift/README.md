@@ -6,7 +6,8 @@
 
 - ✅ **Патч SpoolInputStream** — поддержка объектов 500 MB – 4 GB без OOM
 - ✅ **Docker Compose** — одна команда для запуска
-- ✅ **Встроенный Swift + Keystone** — для тестирования (замените на ваш Swift в продакшене)
+- ✅ **Готовый JAR** — не требует сборки Maven
+- ✅ **Встроенный Swift + Keystone** — для тестирования
 - ✅ **Настроенные параметры** — heap JVM, spool threshold, max threads
 
 ## Быстрый старт
@@ -18,15 +19,27 @@ git clone https://github.com/Moridin830/s3proxy.git
 cd s3proxy/examples/docker-swift
 ```
 
-### 2. Собрать и запустить
+### 2. Убедиться что JAR существует
+
+JAR должен быть в `dist/s3proxy.jar`. Если его нет, соберите проект:
+
+```bash
+# Требуется Maven 3.7+ и Java 17+
+cd ../..
+mvn clean package -DskipTests -Pjdeps
+mkdir -p dist
+cp target/s3proxy-*-jar-with-dependencies.jar dist/s3proxy.jar
+```
+
+### 3. Собрать и запустить
 
 ```bash
 docker-compose up -d --build
 ```
 
-Первая сборка займёт 5-10 минут (компиляция Java + сборка Docker image).
+Первая сборка займёт 2-5 минут (скачивание образов + сборка s3proxy).
 
-### 3. Проверить статус
+### 4. Проверить статус
 
 ```bash
 docker-compose ps
@@ -34,7 +47,7 @@ docker-compose logs -f s3proxy
 docker-compose logs -f swift-keystone
 ```
 
-### 4. Настроить Swift endpoint (один раз)
+### 5. Настроить Swift endpoint (один раз)
 
 После первого запуска нужно зарегистрировать Swift endpoint в Keystone:
 
@@ -46,7 +59,7 @@ docker ps | grep swift-keystone
 docker exec swift-keystone /swift/bin/register-swift-endpoint.sh http://127.0.0.1:PORT/
 ```
 
-### 5. Тестовый запрос
+### 6. Тестовый запрос
 
 ```bash
 # Используйте AWS CLI
@@ -88,8 +101,6 @@ environment:
   OPENSTACK_SWIFT_SDK_PROJECT_NAME: your-project
 ```
 
-Или используйте `.env` файл для secrets.
-
 ## Проверка spool
 
 Во время загрузки большого объекта (>32 MB) в `/tmp` появятся временные файлы:
@@ -118,6 +129,17 @@ docker exec s3proxy-swift df -h /tmp
 ```
 
 ## Troubleshooting
+
+### Проблема: JAR не найден
+
+**Решение:**
+```bash
+# Соберите проект или скопируйте готовый JAR
+cd ../..
+mvn clean package -DskipTests -Pjdeps
+mkdir -p dist
+cp target/s3proxy-*-jar-with-dependencies.jar dist/s3proxy.jar
+```
 
 ### Проблема: OOM при загрузке
 
@@ -191,6 +213,21 @@ docker-compose down -v
 | admin | 7a04a385b907caca141f | admin | admin |
 | demo | demo | test | user |
 | swift | fingertips | service | admin (service) |
+
+## Структура проекта
+
+```
+s3proxy/
+├── dist/
+│   └── s3proxy.jar          # Готовый JAR (56 MB)
+├── examples/docker-swift/
+│   ├── Dockerfile           # Dockerfile для s3proxy
+│   ├── docker-compose.yml   # Docker Compose конфигурация
+│   ├── .env                 # Переменные окружения
+│   ├── .dockerignore        # Docker ignore
+│   └── README.md            # Эта инструкция
+└── src/                     # Исходный код
+```
 
 ## Лицензия
 
