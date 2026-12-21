@@ -2,4 +2,6 @@
 *
 !Dockerfile
 !.dockerignore
-!../../dist/s3proxy.jar
+!s3proxy.jar
+!docker-compose.yml
+!.env

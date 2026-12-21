@@ -1,5 +1,5 @@
 # S3Proxy Dockerfile (без сборки Maven)
-# Использует готовый JAR из dist/s3proxy.jar
+# Использует готовый JAR из s3proxy.jar
 
 FROM docker.io/library/eclipse-temurin:17-jre-alpine
 
@@ -12,7 +12,7 @@ WORKDIR /opt/s3proxy
 RUN apk add --no-cache bash curl
 
 # Копирование JAR
-COPY ../../dist/s3proxy.jar /opt/s3proxy/s3proxy.jar
+COPY s3proxy.jar /opt/s3proxy/s3proxy.jar
 
 # Создание скрипта запуска
 COPY <<'SCRIPT' /opt/s3proxy/run.sh

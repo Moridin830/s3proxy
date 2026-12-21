@@ -21,14 +21,21 @@ cd s3proxy/examples/docker-swift
 
 ### 2. Убедиться что JAR существует
 
-JAR должен быть в `dist/s3proxy.jar`. Если его нет, соберите проект:
+JAR должен быть в `s3proxy.jar` (в этой же директории). Если его нет, скопируйте из `dist/`:
 
 ```bash
-# Требуется Maven 3.7+ и Java 17+
+cp ../../dist/s3proxy.jar .
+```
+
+Или соберите проект (требуется Maven 3.7+ и Java 17+):
+
+```bash
 cd ../..
 mvn clean package -DskipTests -Pjdeps
 mkdir -p dist
 cp target/s3proxy-*-jar-with-dependencies.jar dist/s3proxy.jar
+cd examples/docker-swift
+cp ../../dist/s3proxy.jar .
 ```
 
 ### 3. Собрать и запустить
@@ -134,11 +141,16 @@ docker exec s3proxy-swift df -h /tmp
 
 **Решение:**
 ```bash
-# Соберите проект или скопируйте готовый JAR
+# Скопируйте JAR из dist/
+cp ../../dist/s3proxy.jar .
+
+# Или соберите проект
 cd ../..
 mvn clean package -DskipTests -Pjdeps
 mkdir -p dist
 cp target/s3proxy-*-jar-with-dependencies.jar dist/s3proxy.jar
+cd examples/docker-swift
+cp ../../dist/s3proxy.jar .
 ```
 
 ### Проблема: OOM при загрузке
@@ -221,6 +233,7 @@ s3proxy/
 ├── dist/
 │   └── s3proxy.jar          # Готовый JAR (56 MB)
 ├── examples/docker-swift/
+│   ├── s3proxy.jar          # Копия JAR для Docker build
 │   ├── Dockerfile           # Dockerfile для s3proxy
 │   ├── docker-compose.yml   # Docker Compose конфигурация
 │   ├── .env                 # Переменные окружения
