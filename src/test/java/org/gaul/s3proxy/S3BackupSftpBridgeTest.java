@@ -1,0 +1,201 @@
+/*
+ * Copyright 2014-2026 Andrew Gaul <andrew@gaul.org>
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.gaul.s3proxy;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.List;
+
+import com.google.common.base.Suppliers;
+
+import org.apache.sshd.common.config.keys.KeyUtils;
+import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory;
+import org.apache.sshd.common.keyprovider.KeyIdentityProvider;
+import org.apache.sshd.server.SshServer;
+import org.apache.sshd.server.keyprovider.SimpleGeneratorHostKeyProvider;
+import org.apache.sshd.sftp.server.SftpSubsystemFactory;
+import org.gaul.s3proxy.auth.AuthenticationType;
+import org.gaul.s3proxy.blobstore.Credentials;
+import org.gaul.s3proxy.sftp.SftpBlobStore;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
+import software.amazon.awssdk.core.checksums.ResponseChecksumValidation;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.http.apache5.Apache5HttpClient;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3Configuration;
+
+public final class S3BackupSftpBridgeTest {
+    private static final String SFTP_USER = "sftp-user";
+    private static final String SFTP_PASSWORD = "sftp:p@ss/word#%";
+    private static final String S3_IDENTITY = "local-identity";
+    private static final String S3_CREDENTIAL = "local-credential";
+    private static final String BASEDIR = "/s3proxy-test";
+
+    private SshServer sshServer;
+    private SftpBlobStore sftpBlobStore;
+    private S3Proxy s3Proxy;
+    private S3Client s3Client;
+    @TempDir
+    private Path sftpRoot;
+    @TempDir
+    private Path tempDir;
+
+    @BeforeEach
+    public void setUp() throws Exception {
+        sshServer = SshServer.setUpDefaultServer();
+        sshServer.setHost("127.0.0.1");
+        sshServer.setPort(0);
+        var hostKeyProvider = new SimpleGeneratorHostKeyProvider(
+                tempDir.resolve("hostkey.ser"));
+        sshServer.setKeyPairProvider(hostKeyProvider);
+        sshServer.setPasswordAuthenticator((username, password, session) ->
+                SFTP_USER.equals(username) && SFTP_PASSWORD.equals(password));
+        sshServer.setFileSystemFactory(new VirtualFileSystemFactory(sftpRoot));
+        sshServer.setSubsystemFactories(List.of(
+                new SftpSubsystemFactory.Builder().build()));
+        sshServer.start();
+
+        var creds = Suppliers.ofInstance(new Credentials(
+                SFTP_USER, SFTP_PASSWORD));
+        var endpoint = "sftp://127.0.0.1:" + sshServer.getPort() + "/";
+        sftpBlobStore = new SftpBlobStore(creds, endpoint, BASEDIR,
+                hostKeyFingerprint(hostKeyProvider));
+
+        s3Proxy = S3Proxy.builder()
+                .stopTimeout(0)
+                .endpoint(URI.create("http://127.0.0.1:0"))
+                .awsAuthentication(AuthenticationType.AWS_V2_OR_V4,
+                        S3_IDENTITY, S3_CREDENTIAL)
+                .blobStore(sftpBlobStore)
+                .ignoreUnknownHeaders(true)
+                .build();
+        s3Proxy.start();
+
+        s3Client = S3Client.builder()
+                .credentialsProvider(StaticCredentialsProvider.create(
+                        AwsBasicCredentials.create(S3_IDENTITY, S3_CREDENTIAL)))
+                .region(Region.US_EAST_1)
+                .endpointOverride(
+                        URI.create("http://127.0.0.1:" + s3Proxy.getPort()))
+                // Explicit: the test classpath has two sync implementations.
+                .httpClient(Apache5HttpClient.builder().build())
+                .requestChecksumCalculation(
+                        RequestChecksumCalculation.WHEN_REQUIRED)
+                .responseChecksumValidation(
+                        ResponseChecksumValidation.WHEN_REQUIRED)
+                .serviceConfiguration(S3Configuration.builder()
+                        .pathStyleAccessEnabled(true)
+                        .chunkedEncodingEnabled(false)
+                        .build())
+                .build();
+    }
+
+    @AfterEach
+    public void tearDown() throws Exception {
+        if (s3Client != null) {
+            s3Client.close();
+        }
+        if (s3Proxy != null) {
+            s3Proxy.stop();
+        }
+        if (sftpBlobStore != null) {
+            sftpBlobStore.close();
+        }
+        if (sshServer != null) {
+            sshServer.stop();
+        }
+    }
+
+    @Test
+    public void testS3BackupOperationProfile() throws Exception {
+        var bucket = "s3-backup";
+        var snapshotPayload = "backups/snapshot/100/snapshot.zip";
+        var snapshotEntry = "backups/snapshot/100/entry.txt";
+        var appPayload = "backups/app/1000/db_dump.zip";
+        var appEntry = "backups/app/1000/entry.txt";
+
+        s3Client.createBucket(request -> request.bucket(bucket));
+        putObject(bucket, snapshotPayload, bytes(1024 * 1024));
+        putObject(bucket, snapshotEntry, "snapshot-entry".getBytes(
+                StandardCharsets.UTF_8));
+        putObject(bucket, appPayload, bytes(2 * 1024 * 1024));
+        putObject(bucket, appEntry, "app-entry".getBytes(StandardCharsets.UTF_8));
+
+        assertThat(s3Client.headObject(request -> request.bucket(bucket)
+                .key(snapshotPayload)).contentLength()).isEqualTo(1024 * 1024);
+        assertThat(s3Client.headObject(request -> request.bucket(bucket)
+                .key(appPayload)).contentLength()).isEqualTo(2 * 1024 * 1024);
+        assertThat(s3Client.getObjectAsBytes(request -> request.bucket(bucket)
+                .key(snapshotPayload))
+                .asByteArray()).isEqualTo(bytes(1024 * 1024));
+        assertThat(s3Client.getObjectAsBytes(request -> request.bucket(bucket)
+                .key(appPayload))
+                .asByteArray()).isEqualTo(bytes(2 * 1024 * 1024));
+        assertThat(s3Client.getObjectAsBytes(request -> request.bucket(bucket)
+                .key(snapshotEntry))
+                .asUtf8String()).isEqualTo("snapshot-entry");
+        assertThat(s3Client.getObjectAsBytes(request -> request.bucket(bucket)
+                .key(appEntry))
+                .asUtf8String()).isEqualTo("app-entry");
+
+        var snapshotKeys = s3Client.listObjectsV2(request -> request
+                .bucket(bucket)
+                .prefix("backups/snapshot/")).contents();
+        assertThat(snapshotKeys).extracting(object -> object.key())
+                .containsExactlyInAnyOrder(snapshotPayload, snapshotEntry);
+
+        s3Client.deleteObject(request -> request.bucket(bucket)
+                .key(snapshotEntry));
+        s3Client.deleteObject(request -> request.bucket(bucket)
+                .key(snapshotPayload));
+        s3Client.deleteObject(request -> request.bucket(bucket)
+                .key(appEntry));
+        s3Client.deleteObject(request -> request.bucket(bucket)
+                .key(appPayload));
+        s3Client.deleteBucket(request -> request.bucket(bucket));
+    }
+
+    private void putObject(String bucket, String key, byte[] content) {
+        s3Client.putObject(request -> request.bucket(bucket).key(key),
+                RequestBody.fromBytes(content));
+    }
+
+    private static byte[] bytes(int size) {
+        var bytes = new byte[size];
+        for (int i = 0; i < size; i++) {
+            bytes[i] = (byte) (i & 0xff);
+        }
+        return bytes;
+    }
+
+    private static String hostKeyFingerprint(KeyIdentityProvider provider)
+            throws Exception {
+        return KeyUtils.getFingerPrint(provider.loadKeys(null).iterator()
+                .next().getPublic());
+    }
+}
